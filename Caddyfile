@@ -1,0 +1,21 @@
+# Site completo (rede interna)
+{$SITE_ADDRESS} {
+	{$CADDY_TLS}
+	@naoEventos not path /api/eventos
+	encode @naoEventos zstd gzip
+	reverse_proxy app:3000 {
+		flush_interval -1
+	}
+}
+
+# Endereço público: SÓ o webhook da Z-API
+{$WEBHOOK_ADDRESS:webhook.localhost} {
+	{$WEBHOOK_TLS}
+	@webhook path /api/webhooks/zapi/*
+	handle @webhook {
+		reverse_proxy app:3000
+	}
+	handle {
+		respond 404
+	}
+}

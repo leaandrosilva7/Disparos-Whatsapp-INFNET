@@ -1,0 +1,90 @@
+# Sobe o sistema na VM:  docker compose up -d --build
+# Serviços: app (site + API), worker (envia as mensagens das campanhas), caddy (HTTPS) e, opcionalmente, db (Postgres local;
+# só com `--profile db`).
+name: disparos
+
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+    expose:
+      - "3000" # só visível para os outros containers; quem fala com a rede é o proxy
+    # Entra também na rede do proxy do Daniel (infnet039-campanhas-proxy-1), para ele alcançar o app como http://disparos-app:3000
+    networks:
+      default:
+      proxy:
+        aliases:
+          - disparos-app
+
+  # Worker de disparos: mesma imagem do app, outro comando. Lê a fila no banco e envia pela Z-API, no ritmo configurado.
+  # Mantenha UMA réplica só (o intervalo entre mensagens é controlado em memória). Não precisa de porta nem de proxy.
+  worker:
+    build: .
+    command: ["node", "scripts/worker.ts"]
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      NODE_ENV: production
+    # Sem HTTP: o worker não tem porta. A saúde dele é o batimento recente em worker_heartbeat (ver scripts/worker-healthcheck.ts).
+    healthcheck:
+      test: ["CMD", "node", "scripts/worker-healthcheck.ts"]
+      interval: 30s
+      timeout: 10s
+      start_period: 30s
+      retries: 3
+    stop_grace_period: 30s
+
+  # Caddy PRÓPRIO do projeto: DESLIGADO por padrão, porque na VM as portas 80/443 já são do proxy do Daniel.
+  # Só sobe com `--profile standalone` (VM sem outro proxy).
+  caddy:
+    image: caddy:2
+    profiles: ["standalone"]
+    restart: unless-stopped
+    depends_on:
+      - app
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-localhost}
+      CADDY_TLS: ${CADDY_TLS:-}
+      WEBHOOK_ADDRESS: ${WEBHOOK_ADDRESS:-webhook.localhost} # endereço PÚBLICO só do webhook da Z-API
+      WEBHOOK_TLS: ${WEBHOOK_TLS:-}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./certs:/certs:ro # certificado da empresa, se for usar (ver .env.docker.example)
+      - caddy_data:/data # certificados emitidos (não perder)
+      - caddy_config:/config
+
+  # Banco local, OPCIONAL: `docker compose --profile db up -d`. Use DATABASE_URL=postgresql://...@db:5432/... no .env.
+  # Se o banco for externo (Supabase ou da empresa), ignore este serviço.
+  db:
+    image: postgres:16
+    profiles: ["db"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-disparos}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+      POSTGRES_DB: ${POSTGRES_DB:-disparos}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+# Rede do proxy que já existe na VM (veja o nome com `docker network ls`). Ajuste PROXY_NETWORK no .env se for outro.
+networks:
+  proxy:
+    name: ${PROXY_NETWORK:-infnet039-campanhas_default}
+    external: true
+
+volumes:
+  caddy_data:
+  caddy_config:
+  pgdata:

@@ -1,0 +1,11 @@
+# Nada disso entra na imagem (segredos, dependências locais e saídas de build).
+node_modules
+.output
+.git
+.env
+.env.*
+!.env.docker.example
+.wrangler
+dist
+coverage
+*.log
