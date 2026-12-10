@@ -13,12 +13,6 @@ services:
       PORT: "3000"
     expose:
       - "3000" # só visível para os outros containers; quem fala com a rede é o proxy
-    # Entra também na rede do proxy do Daniel (infnet039-campanhas-proxy-1), para ele alcançar o app como http://disparos-app:3000
-    networks:
-      default:
-      proxy:
-        aliases:
-          - disparos-app
 
   # Worker de disparos: mesma imagem do app, outro comando. Lê a fila no banco e envia pela Z-API, no ritmo configurado.
   # Mantenha UMA réplica só (o intervalo entre mensagens é controlado em memória). Não precisa de porta nem de proxy.
@@ -77,12 +71,6 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
-
-# Rede do proxy que já existe na VM (veja o nome com `docker network ls`). Ajuste PROXY_NETWORK no .env se for outro.
-networks:
-  proxy:
-    name: ${PROXY_NETWORK:-infnet039-campanhas_default}
-    external: true
 
 volumes:
   caddy_data:
